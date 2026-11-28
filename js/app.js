@@ -54,6 +54,7 @@
     chama: '<path d="M12 3.5c.5 3.5-4 5.5-4 10a4 4 0 0 0 8 0c0-1.5-.6-2.6-1.4-3.6-.3 1.2-.9 1.9-1.6 2.3.4-3-.2-6-1-8.7z"/><path d="M6.5 13.5a5.5 5.5 0 0 0 11 0"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     n_hoje: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>',
+    n_mural: '<rect x="3.5" y="6" width="17" height="13.5" rx="2"/><circle cx="12" cy="12.8" r="3.6"/><path d="M8.5 6l1.4-2.5h4.2L15.5 6"/>',
     n_grupo: '<path d="M3.5 20.5v-7H9v7M9 20.5v-12h6v12M15 20.5v-9h5.5v9M2.5 20.5h19"/>',
     n_total: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/>',
     n_semana: '<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
@@ -151,6 +152,104 @@
   function gravando() { return !!(D && D.gravacao); }
   function primeiroNome(n) { return String(n || "").split(" ")[0]; }
 
+  /* ---------- pontuacao v5 (28/11): niveis, conquistas e proximas recompensas ----------
+     So LEITURA dos pontos que ja existem (rules.js intocado): nao muda regra, total nem ranking. */
+  var NIVEIS = [[0, "Largada"], [150, "Faísca"], [400, "Brasa"], [750, "Chama"], [1200, "Fogo"], [1700, "Forja"], [2300, "Aço"], [2900, "Titã"], [3500, "Elite"], [4100, "Apex"]];
+  function nivelDe(total) {
+    var i = 0; total = total || 0;
+    while (i < NIVEIS.length - 1 && total >= NIVEIS[i + 1][0]) i++;
+    var de = NIVEIS[i][0], prox = NIVEIS[i + 1] ? NIVEIS[i + 1][0] : null;
+    return { n: i + 1, nome: NIVEIS[i][1], de: de, prox: prox, proxNome: prox != null ? NIVEIS[i + 1][1] : null,
+      falta: prox != null ? prox - total : 0, frac: prox != null ? Math.min(1, (total - de) / (prox - de)) : 1 };
+  }
+  function conquistas(res) {
+    var t = res.totais, cheios = 0, lanc = 0;
+    Object.keys(res.dias).forEach(function (k) { var x = res.dias[k]; if (x.lancou) { lanc++; if (x.possivel && (x.pontosBase || 0) >= x.possivel) cheios++; } });
+    function bonusDe(fim) { return res.bonus.filter(function (b) { return String(b.ref).slice(-fim.length) === fim; }).length; }
+    function c(id, ic, nome, como, v, alvo, unid) { return { id: id, ic: ic, nome: nome, como: como, v: Math.min(v, alvo), alvo: alvo, ok: v >= alvo, unid: unid || "" }; }
+    return [
+      c("d1", "n_hoje", "Primeiro check", "Lance o seu primeiro dia.", lanc, 1, "dia"),
+      c("cheio", "check", "Dia cheio", "Feche um dia com 100% das metas.", cheios, 1, "dia"),
+      c("cheio5", "check", "Cinco cheios", "Feche 5 dias com 100% das metas.", cheios, 5, "dias"),
+      c("s7", "chama", "Semana de fogo", "Chegue a 7 dias de sequência.", res.melhorSequencia, 7, "dias"),
+      c("s21", "chama", "Hábito formado", "Chegue a 21 dias de sequência.", res.melhorSequencia, 21, "dias"),
+      c("s45", "chama", "Apex", "45 dias de sequência: o desafio inteiro sem quebrar.", res.melhorSequencia, 45, "dias"),
+      c("t10", "treino", "Máquina", "Faça 10 treinos que contam no plano da semana.", t.nMusc + t.nCardio, 10, "treinos"),
+      c("st", "treino", "Semana completa", "3 de musculação e 2 de cardio na mesma semana.", bonusDe(":treino"), 1, "semana"),
+      c("f90", "n_semana", "Semana forte", "6 dias com 90% ou mais na mesma semana.", bonusDe(":90"), 1, "semana"),
+      c("l100", "leitura", "Leitor", "Leia 100 páginas.", t.paginas, 100, "páginas"),
+      c("l300", "leitura", "Livro fechado", "Leia 300 páginas.", t.paginas, 300, "páginas"),
+      c("a50", "agua", "Hidratado", "Beba 50 litros de água.", Math.floor(t.agua), 50, "litros"),
+      c("so7", "sono", "Relógio", "Durma 7 noites no horário combinado.", t.sonoNoHorario, 7, "noites"),
+      c("dv14", "devocional", "Constante", "Faça 14 devocionais.", t.devocional, 14, "dias"),
+      c("salvo", "n_total", "Nunca dois", "Salve um dia ruim pela versão mínima.", t.diasSalvos, 1, "dia")
+    ];
+  }
+  // o que esta mais perto de render bonus (sequencia, semana de treino, semana forte, quiz)
+  function proximas(res, data) {
+    var P = res.P || R.PONTOS, d = D.desafio, out = [], wk = R.weekStart(data), W = res.semanas[wk] || { musc: 0, cardio: 0, fortes: 0 };
+    var ini = (D.me && D.me.entrou_em) || d.data_inicio; if (ini < d.data_inicio) ini = d.data_inicio;
+    function tem(ref) { return res.bonus.some(function (b) { return String(b.ref) === ref; }); }
+    var marco = null;
+    Object.keys(P.marcos).map(Number).sort(function (a, b) { return a - b; }).forEach(function (m) { if (marco == null && m > res.sequencia && !tem(String(m))) marco = m; });
+    if (marco != null) { var fs = marco - res.sequencia; out.push({ ic: "chama", nome: "Sequência de " + marco + " dias", v: res.sequencia, alvo: marco, pontos: P.marcos[marco], falta: "Faltam " + fs + (fs === 1 ? " dia" : " dias") }); }
+    if (wk >= ini && !tem(wk + ":treino")) {
+      var feitos = Math.min(W.musc, R.REGRA.musculacaoSemana) + Math.min(W.cardio, R.REGRA.cardioSemana), alvoT = R.REGRA.musculacaoSemana + R.REGRA.cardioSemana;
+      out.push({ ic: "treino", nome: "Semana de treino completa", v: feitos, alvo: alvoT, pontos: P.bonusSemanaTreino, falta: feitos >= alvoT ? "Fechada" : "Falta " + reposicaoTexto(W) });
+    }
+    if (!tem(wk + ":90")) {
+      var alvoF = R.REGRA.diasFortesSemana, fortes = W.fortes || 0, da = D.hoje, resta = 0, fimWk = R.addDays(wk, 6);
+      for (; da <= fimWk && da <= d.data_fim; da = R.addDays(da, 1)) { var x = res.dias[da]; if (!(x && x.lancou && x.aprov >= R.REGRA.aprovDiaForte)) resta++; }
+      if (fortes + resta >= alvoF) out.push({ ic: "n_semana", nome: "6 dias com 90% ou mais", v: fortes, alvo: alvoF, pontos: P.bonusSemana90, falta: "Faltam " + (alvoF - fortes) + (alvoF - fortes === 1 ? " dia forte" : " dias fortes") + " nesta semana" });
+    }
+    var q = R.janelaQuiz(d, D.hoje);
+    if (q.aberto && !tem(q.semana)) out.push({ ic: "n_semana", nome: "Quiz da semana", v: 0, alvo: 1, pontos: P.bonusQuiz, falta: "Aberto até domingo", href: "#/semana" });
+    return out;
+  }
+  function abrirNiveis(total) {
+    var nv = nivelDe(total), corpo = h("div", {});
+    corpo.appendChild(h("p", { class: "apoio", style: "margin:4px 0 12px" }, "O nível sobe com os seus pontos totais (dias + bônus). Não muda o ranking: é a sua régua pessoal até o dia 45."));
+    NIVEIS.forEach(function (N, i) {
+      var st = i + 1 < nv.n ? "feito" : i + 1 === nv.n ? "atual" : "trava";
+      corpo.appendChild(h("div", { class: "nv-li " + st }, h("div", { class: "nv-n mono" }, i + 1),
+        h("div", { class: "corpo" }, h("div", { class: "nome" }, N[1]), h("div", { class: "sub" }, st === "atual" ? (nv.prox != null ? "Você está aqui · faltam " + nv.falta + " pro próximo" : "Você está no topo") : st === "feito" ? "Conquistado" : "Faltam " + (N[0] - total) + " pontos")),
+        h("div", { class: "pt mono" }, N[0])));
+    });
+    folha("Níveis", corpo);
+  }
+  function barraNivel(total, chaveAnim) {
+    var nv = nivelDe(total);
+    return h("button", { type: "button", class: "nivel", "aria-label": "Nível " + nv.n + ", " + nv.nome + ". Ver todos os níveis", on: { click: function () { abrirNiveis(total); } } },
+      h("div", { class: "nv-n" }, h("small", {}, "NV"), h("b", { class: "mono" }, nv.n)),
+      h("div", { class: "corpo" },
+        h("div", { class: "nv-l1" }, h("b", {}, nv.nome), h("span", { class: "mono" }, total + (nv.prox != null ? " / " + nv.prox : " pts"))),
+        h("div", { class: "nv-barra" }, cresce(h("i", {}), "width", chaveAnim || "nv", Math.max(2, Math.round(nv.frac * 100)))),
+        h("div", { class: "nv-l3" }, nv.prox != null ? "Faltam " + nv.falta + (nv.falta === 1 ? " ponto" : " pontos") + " pro nível " + nv.proxNome : "Nível máximo do APEX45")),
+      h("span", { class: "seta", "aria-hidden": "true" }, "›"));
+  }
+  function abrirConquista(c) {
+    var corpo = h("div", {}, h("div", { class: "conq-topo" + (c.ok ? " ok" : "") }, icone(c.ic), h("div", {}, h("b", {}, c.ok ? "Desbloqueada" : "Em andamento"), h("div", { class: "apoio" }, c.como))),
+      h("div", { class: "nv-barra", style: "margin:14px 0 6px" }, h("i", { style: "width:" + Math.round((c.v / c.alvo) * 100) + "%" })),
+      h("p", { class: "apoio mono", style: "margin-bottom:8px" }, c.v + " de " + c.alvo + " " + c.unid));
+    folha(c.nome, corpo);
+  }
+  // antes de salvar: guarda nivel e conquistas. Depois de salvar: se subiu, ganha tela propria
+  function retrato() { if (!D || !D.res) return null; var ok = {}; conquistas(D.res).forEach(function (c) { if (c.ok) ok[c.id] = 1; }); return { nv: nivelDe(D.res.total).n, ok: ok }; }
+  function subiu(antes) {
+    if (!antes || !D || !D.res) return false;
+    var nv = nivelDe(D.res.total), novas = conquistas(D.res).filter(function (c) { return c.ok && !antes.ok[c.id]; });
+    if (nv.n > antes.nv) { painelSubiu("Subiu de nível", "Nível " + nv.n + " · " + nv.nome, nv.prox != null ? "Faltam " + nv.falta + " pontos pro nível " + nv.proxNome + "." : "Você chegou no topo do APEX45.", "chama", String(nv.n)); return true; }
+    if (novas.length) { painelSubiu("Conquista desbloqueada", novas[0].nome, novas[0].como, novas[0].ic); return true; }
+    return false;
+  }
+  function painelSubiu(rot, tit, sub, ic, num) {
+    var box = h("div", { class: "subiu", role: "status", on: { click: fechar } },
+      h("div", { class: "subiu-in" }, h("div", { class: "subiu-selo" }, num ? h("b", { class: "mono" }, num) : icone(ic)),
+        h("div", { class: "subiu-rot" }, rot), h("div", { class: "subiu-tit" }, tit), h("div", { class: "subiu-sub" }, sub), h("div", { class: "subiu-toque" }, "Toque pra continuar")));
+    function fechar() { if (box.parentNode) box.parentNode.removeChild(box); }
+    document.body.appendChild(box); festa("", true); setTimeout(fechar, 4200);
+  }
+
   // ---------- roteamento ----------
   function rota() { return (location.hash || "#/").replace(/^#\/?/, "") || ""; }
   function ir(r) { location.hash = "#/" + r; }
@@ -169,7 +268,7 @@
     if (!D) { app.appendChild(h("p", { class: "apoio", style: "padding-top:40px" }, "Carregando...")); return; }
     if (D.semDesafio) return telaSemDesafio();
     if (!D.me || !D.me.nome) { if (r !== "metas") { ir("metas"); return; } return telaConversa(); }
-    var mapa = { hoje: telaHoje, grupo: telaGrupo, total: telaTotal, semana: telaSemana, admin: telaAdmin, metas: function () { telaMetas(false); } };
+    var mapa = { hoje: telaHoje, mural: telaMural, grupo: telaGrupo, total: telaTotal, semana: telaSemana, admin: telaAdmin, metas: function () { telaMetas(false); } };
     var f = mapa[r];
     if (!f) { ir("hoje"); return; }
     app.appendChild(topo());
@@ -189,7 +288,7 @@
     return h("div", { class: "topo" }, h("div", { class: "assina" }, "APEX45"), h("div", { style: "display:flex;gap:6px" }, info));
   }
   function navegacao(r) {
-    var itens = [["hoje", "Hoje"], ["grupo", "Grupo"], ["total", "Meu total"], ["semana", "Semana"]];
+    var itens = [["hoje", "Hoje"], ["mural", "Mural"], ["grupo", "Grupo"], ["total", "Meu total"], ["semana", "Semana"]];
     if (D.admin) itens.push(["admin", "Admin"]);
     return h("nav", { class: "tabs", "aria-label": "Telas" }, h("div", { class: "in" }, itens.map(function (i) {
       return h("a", { href: "#/" + i[0], class: r === i[0] ? "on" : "", "aria-current": r === i[0] ? "page" : null }, icone("n_" + i[0]), h("span", {}, i[1]));
@@ -597,6 +696,7 @@
     var dw = R.dow(data);
     // dia sem lancamento ainda nao esta em res.dias se anterior a entrada; calcula possivel basico
     el.appendChild(trilha(false));
+    el.appendChild(barraNivel(res.total, "nvHoje"));
 
     // funcao 2: cobranca do grupo (so no dia de hoje)
     if (data === hoje) { var cardDupla = blocoDupla(di); if (cardDupla) el.appendChild(cardDupla); }
@@ -632,11 +732,13 @@
     }
 
     el.appendChild(h("h2", {}, "Metas do dia"));
+    var PT = res.P || R.PONTOS;
+    var VALE = { sono: PT.sono, treino: PT.treino, leitura: PT.leitura, agua: PT.agua, alimentacao: PT.refeicoes + (me.mau_habito ? PT.habito : 0), devocional: PT.devocional };
     function linhaMeta(id, nome, sub, opts) {
       opts = opts || {};
       var it = di.itens[id];
       var cls = "meta" + (it ? (it.bateu ? " bateu" : it.minimo ? " minimo" : " parcial") : "") + (opts.travado ? " travado" : "");
-      var pt = it ? (it.bateu ? (it.pontos ? "+" + it.pontos : "ok") : it.minimo ? "+" + it.pontos + " mínimo" : "lançado, não bateu") : "pendente";
+      var pt = it ? (it.bateu ? (it.pontos ? "+" + it.pontos : "ok") : it.minimo ? "+" + it.pontos + " mínimo" : "lançado, não bateu") : opts.travado ? "folga" : VALE[id] ? "vale " + VALE[id] : "pendente";
       if (!it && ruim && MINIMO_TXT[id] && !opts.travado) sub = "Mínimo de hoje: " + MINIMO_TXT[id];
       var det = it ? detalhe(id, it) : sub;
       return h("button", { class: cls, disabled: opts.travado ? true : null, on: { click: function () { if (!opts.travado) abrirJanela(id, data, it); } } },
@@ -655,27 +757,39 @@
       var itC = di.itens.culto;
       el.appendChild(h("button", { class: "meta" + (itC && itC.bateu ? " bateu" : ""), on: { click: function (ev) {
         ev.currentTarget.classList.add("indo");
-        var antesC = D.res.total;
+        var antesC = D.res.total, retC = retrato();
         var p = itC && itC.bateu ? Store.removerCheckin(data, "culto") : Store.salvarCheckin({ data: data, meta: "culto", valor: 1, extra: {} });
-        tentar(p).then(recarregar).then(function () { desenhar(); var g = D.res.total - antesC; if (g > 0) { festa("+" + g); toast("+" + g + " pontos"); } }).catch(function () { desenhar(); });
+        tentar(p).then(recarregar).then(function () { desenhar(); var g = D.res.total - antesC; if (g > 0) { if (!subiu(retC)) festa("+" + g); toast("+" + g + " pontos"); } }).catch(function () { desenhar(); });
       } } }, icone(itC && itC.bateu ? "check" : "culto"), h("div", { class: "corpo" }, h("div", { class: "nome" }, "Culto de domingo"), h("div", { class: "sub" }, "Espiritual · toque para marcar")),
-        h("div", { class: "pt" + (itC && itC.bateu ? "" : " vazio") }, itC && itC.bateu ? "+" + itC.pontos : "pendente")));
+        h("div", { class: "pt" + (itC && itC.bateu ? "" : " vazio") }, itC && itC.bateu ? "+" + itC.pontos : "vale " + PT.culto)));
     }
     (me.metas_individuais || []).forEach(function (n) {
       var k = "individual:" + n, it = di.itens[k];
       el.appendChild(h("button", { class: "meta" + (it && it.bateu ? " bateu" : ""), on: { click: function (ev) {
         ev.currentTarget.classList.add("indo");
-        var antesI = D.res.total;
+        var antesI = D.res.total, retI = retrato();
         var p = it && it.bateu ? Store.removerCheckin(data, k) : Store.salvarCheckin({ data: data, meta: "individual", valor: 1, extra: { nome: n } });
-        tentar(p).then(recarregar).then(function () { desenhar(); var g = D.res.total - antesI; if (g > 0) festa("+" + g); else if (!(it && it.bateu)) vibra(15); }).catch(function () { desenhar(); });
+        tentar(p).then(recarregar).then(function () { desenhar(); var g = D.res.total - antesI; if (g > 0) { if (!subiu(retI)) festa("+" + g); } else if (!(it && it.bateu)) vibra(15); }).catch(function () { desenhar(); });
       } } }, icone(it && it.bateu ? "check" : "individual"), h("div", { class: "corpo" }, h("div", { class: "nome" }, n), h("div", { class: "sub" }, "Meta individual · toque para marcar")),
-        h("div", { class: "pt" + (it && it.bateu ? "" : " vazio") }, it && it.bateu ? "feito" : "pendente")));
+        h("div", { class: "pt" + (it && it.bateu ? "" : " vazio") }, it && it.bateu ? "feito" : "vale " + PT.individual)));
     });
     if (me.e_digital && me.meta_reels > 0) {
       var tot = res.totais.reels, it = di.itens.reels;
       el.appendChild(h("button", { class: "meta" + (it && it.bateu ? " bateu" : ""), on: { click: function () { abrirJanela("reels", data, it); } } },
         icone(it && it.bateu ? "check" : "reels"), h("div", { class: "corpo" }, h("div", { class: "nome" }, "Reels"), h("div", { class: "sub" }, it ? it.valor + " postado(s) neste dia" : "Total " + tot + " de " + me.meta_reels)),
         h("div", { class: "pt" + (it ? "" : " vazio") }, it ? "+" + (di.pontosReels || 0) : "pendente")));
+    }
+    // pontuacao v5: o que esta mais perto de render bonus
+    var prox = data === hoje ? proximas(res, data) : [];
+    if (prox.length) {
+      el.appendChild(h("h2", {}, "Próximas recompensas"));
+      el.appendChild(h("div", { class: "card prox" }, prox.map(function (p, i) {
+        return h(p.href ? "a" : "div", { class: "prox-li", href: p.href || null }, icone(p.ic),
+          h("div", { class: "corpo" }, h("div", { class: "nome" }, p.nome),
+            h("div", { class: "nv-barra" }, cresce(h("i", {}), "width", "prox" + i, Math.max(2, Math.round((p.v / p.alvo) * 100)))),
+            h("div", { class: "sub" }, h("span", { class: "mono" }, p.v + "/" + p.alvo), " · " + p.falta)),
+          h("div", { class: "pt mono" }, "+" + p.pontos));
+      })));
     }
     el.appendChild(h("p", { class: "apoio", style: "margin-top:14px" }, "Você pode editar hoje e ontem. Depois disso o dia fecha."));
     if (D.modo === "demo" && Store.erroSalvar()) el.appendChild(h("p", { class: "erro" }, "O navegador não deixou salvar: " + Store.erroSalvar()));
@@ -781,21 +895,32 @@
     function fechar() { if (fundo.parentNode) fundo.parentNode.removeChild(fundo); document.removeEventListener("keydown", esc); }
     function esc(e) { if (e.key === "Escape") fechar(); }
     document.addEventListener("keydown", esc);
+    // Mural (26/11): foto opcional, vai pro Mural do grupo junto com a meta
+    var fotoInp = h("input", { type: "file", accept: "image/*", "aria-label": "Foto para o Mural (opcional)" });
+    var fotoBox = h("div", { class: "foto-mural" }, h("label", {}, "Foto pro Mural ", h("span", { class: "opc" }, "(opcional, o grupo vê)")), fotoInp);
+    campos = campos.concat([fotoBox]);
     var bSalvar = h("button", { class: "btn", type: "submit" }, "Salvar e somar pontos");
     var janela = h("form", { class: "janela", novalidate: true, tabindex: "-1", on: { submit: function (e) {
       e.preventDefault(); erro.textContent = "";
       if (bSalvar.disabled) return;
       var c = salvar(); if (!c) return;
-      var antes = D.res ? D.res.total : 0, dA = (D.res && D.res.dias[data]) || {};
+      var antes = D.res ? D.res.total : 0, dA = (D.res && D.res.dias[data]) || {}, ret = retrato();
       var salvoAntes = !!dA.salvoPeloMinimo, cheioAntes = !!(dA.possivel && (dA.pontosBase || 0) >= dA.possivel);
       bSalvar.disabled = true; bSalvar.textContent = "Salvando…";
-      tentar(Store.salvarCheckin(c)).then(recarregar).then(function () {
+      var arq = fotoInp.files && fotoInp.files[0];
+      tentar(Store.salvarCheckin(c)).then(function () {
+        estado.mural = null;
+        if (!arq || !Store.salvarFotoMural) return;
+        bSalvar.textContent = "Subindo a foto…";
+        return reduzir(arq).then(function (url) { return Store.salvarFotoMural(c.data, R.chave(c), url); })
+          .catch(function (e) { toast("Ponto salvo. A foto não subiu: " + (e && e.message ? e.message : e)); });
+      }).then(recarregar).then(function () {
         fechar(); desenhar();
         var gan = D.res.total - antes, dd = D.res.dias[data] || {};
-        if (dd.salvoPeloMinimo && !salvoAntes) { estado.diaRuim = false; desenhar(); vibra([20, 40, 30]); toast("Dia salvo. A sequência continua."); return; }
+        if (dd.salvoPeloMinimo && !salvoAntes) { estado.diaRuim = false; desenhar(); if (!subiu(ret)) vibra([20, 40, 30]); toast("Dia salvo. A sequência continua."); return; }
         var itNovo = dd.itens && dd.itens[R.chave(c)];
         var fechou = !!(dd.possivel && (dd.pontosBase || 0) >= dd.possivel) && !cheioAntes;
-        if (gan > 0) festa("+" + gan, fechou);
+        if (gan > 0 && !subiu(ret)) festa("+" + gan, fechou);
         toast(fechou ? "Dia fechado: 100% das metas." : gan > 0 ? "+" + gan + " pontos" + (itNovo && itNovo.minimo ? " (versão mínima)" : "") : "Lançado. Esta meta ainda não bateu.");
       }).catch(function () { bSalvar.disabled = false; bSalvar.textContent = "Salvar e somar pontos"; });
     } } },
@@ -811,11 +936,84 @@
     try { janela.focus({ preventScroll: true }); } catch (e) { janela.focus(); } // foco na janela: o teclado so sobe quando a pessoa toca no campo
   }
 
+  // ---------- 3b. Mural (26/11): o que cada um fez, com foto e fogo ----------
+  function quando(iso) { return iso === D.hoje ? "hoje" : iso === R.addDays(D.hoje, -1) ? "ontem" : nomeDia(iso) + ", " + dataBR(iso); }
+  function telaMural(el) {
+    el.appendChild(h("h1", { style: "margin-top:14px" }, "Mural"));
+    el.appendChild(h("p", { class: "apoio", style: "margin-top:4px" }, "O que o grupo fez nos últimos 7 dias. Marcou uma meta? Bota a foto na hora de lançar. Toque no fogo pra dar força."));
+    var corpo = h("div", {}); el.appendChild(corpo);
+    if (!Store.mural) { corpo.appendChild(h("div", { class: "card vazio" }, "O Mural ainda não está nesta versão.")); return; }
+    if (estado.mural) montarMural(corpo, estado.mural); else corpo.appendChild(h("p", { class: "apoio" }, "Carregando o mural…"));
+    if (estado.muralBuscando) return;
+    estado.muralBuscando = true;
+    Store.mural(7).then(function (m) {
+      estado.muralBuscando = false;
+      var igual = estado.mural && JSON.stringify(estado.mural) === JSON.stringify(m);
+      estado.mural = m;
+      if (!igual && corpo.isConnected) { limpar(corpo); montarMural(corpo, m); }
+    }).catch(function (e) {
+      estado.muralBuscando = false;
+      if (!corpo.isConnected) return;
+      limpar(corpo); corpo.appendChild(h("div", { class: "card vazio" }, "O Mural não abriu: " + (e && e.message ? e.message : e)));
+    });
+  }
+  var urlsFoto = {}; // url assinada vale 1 h: guarda pra nao pedir de novo a cada toque
+  function urlFoto(path) {
+    var c = urlsFoto[path];
+    if (c && c.ate > Date.now()) return Promise.resolve(c.url);
+    return Store.fotoUrl(path).then(function (u) { if (u) urlsFoto[path] = { url: u, ate: Date.now() + 50 * 60 * 1000 }; return u; });
+  }
+  function montarMural(corpo, m) {
+    if (m.indisponivel) { corpo.appendChild(h("div", { class: "card vazio" }, h("b", {}, "O Mural liga em instantes. "), "O Admin precisa rodar a atualização do banco (mural.sql). Os pontos seguem normais.")); return; }
+    var nomes = {}; D.placar.forEach(function (p) { nomes[p.eu ? m.eu : p.id] = p.nome; });
+    var grupos = {}, ordem = [], ordemMeta = Object.keys(NOME_META);
+    m.posts.forEach(function (p) {
+      if (!nomes[p.participante_id]) return; // quem saiu do grupo ou ainda sem nome
+      var k = p.data + "|" + p.participante_id;
+      if (!grupos[k]) { grupos[k] = { data: p.data, pid: p.participante_id, itens: [], ult: "" }; ordem.push(k); }
+      grupos[k].itens.push(p); if (String(p.updated_at) > grupos[k].ult) grupos[k].ult = String(p.updated_at);
+    });
+    ordem.sort(function (a, b) { var A = grupos[a], B = grupos[b]; return B.data.localeCompare(A.data) || B.ult.localeCompare(A.ult); });
+    if (!ordem.length) { corpo.appendChild(h("div", { class: "card vazio" }, "Ninguém marcou nada nos últimos 7 dias ainda. Seja o primeiro.")); return; }
+    var diaAnt = null;
+    ordem.forEach(function (k) {
+      var g = grupos[k], eu = g.pid === m.eu, q = quando(g.data);
+      if (g.data !== diaAnt) { diaAnt = g.data; corpo.appendChild(h("h2", { class: "mural-dia" }, q.charAt(0).toUpperCase() + q.slice(1))); }
+      g.itens.sort(function (a, b) { return ordemMeta.indexOf(a.meta) - ordemMeta.indexOf(b.meta); });
+      var fotos = g.itens.filter(function (it) { return it.foto_path; });
+      var fogos = m.fogo.filter(function (f) { return f.alvo_id === g.pid && f.data === g.data; });
+      var dei = fogos.some(function (f) { return f.autor_id === m.eu; });
+      var bFogo = h("button", { type: "button", class: "fogo" + (dei ? " on" : "") + (eu ? " meu" : ""), "aria-pressed": eu ? null : (dei ? "true" : "false"), disabled: eu ? true : null,
+        "aria-label": eu ? fogos.length + " de fogo do grupo" : (dei ? "Tirar o fogo de " : "Dar fogo pra ") + primeiroNome(nomes[g.pid]), on: { click: function () {
+          var ligar = !dei; bFogo.disabled = true;
+          tentar(Store.fogo(g.pid, g.data, ligar), "Não foi").then(function () {
+            if (ligar) { m.fogo.push({ alvo_id: g.pid, data: g.data, autor_id: m.eu }); vibra(15); }
+            else m.fogo = m.fogo.filter(function (f) { return !(f.alvo_id === g.pid && f.data === g.data && f.autor_id === m.eu); });
+            desenhar();
+          }).catch(function () { bFogo.disabled = false; });
+        } } }, icone("chama"), h("span", { class: "mono" }, fogos.length ? fogos.length : ""));
+      var card = h("article", { class: "card post" + (eu ? " eu" : "") },
+        h("div", { class: "post-topo" }, h("div", { class: "avatar peq" }, iniciais(nomes[g.pid])),
+          h("div", { class: "corpo" }, h("div", { class: "nome" }, nomes[g.pid] + (eu ? " (você)" : "")), h("div", { class: "sub" }, g.itens.length + (g.itens.length === 1 ? " meta" : " metas") + " · " + q)),
+          bFogo),
+        fotos.length ? h("div", { class: "post-fotos n" + Math.min(fotos.length, 3) }, fotos.slice(0, 3).map(function (it) {
+          var cx = h("div", { class: "post-foto" }, h("span", { class: "rot" }, NOME_META[it.meta] || "Meta"));
+          urlFoto(it.foto_path).then(function (u) { if (u) cx.insertBefore(h("img", { src: u, alt: "Foto de " + primeiroNome(nomes[g.pid]) + ": " + (NOME_META[it.meta] || "meta"), loading: "lazy" }), cx.firstChild); });
+          return cx;
+        })) : null,
+        h("ul", { class: "post-metas" }, g.itens.map(function (it) {
+          return h("li", {}, icone(it.meta), h("b", {}, NOME_META[it.meta] || it.meta), it.texto ? h("span", {}, " · " + it.texto) : null, it.minimo ? h("span", { class: "mini" }, "mínima") : null);
+        })));
+      corpo.appendChild(card);
+    });
+    if (D.modo === "demo" && !gravando()) corpo.appendChild(h("div", { class: "faixa" }, h("b", {}, "Simulado. "), "O que aparece dos outros aqui é exemplo até o app ir pro ar com banco."));
+  }
+
   // ---------- 4. Grupo ----------
   function telaGrupo(el) {
     var abas = [["total", "Total"], ["hoje", "Hoje"], ["semana", "Semana"]];
     el.appendChild(h("h1", { style: "margin-top:14px" }, "Grupo"));
-    el.appendChild(h("p", { class: "apoio", style: "margin-top:4px" }, "Só pontos e sequência. Ninguém vê os números de saúde dos outros."));
+    el.appendChild(h("p", { class: "apoio", style: "margin-top:4px" }, "Pontos e sequência. O que cada um fez (e a foto) fica no Mural; sono, água e comida aparecem só como feito, sem número."));
     el.appendChild(h("div", { class: "abas", role: "tablist" }, abas.map(function (a) {
       return h("button", { role: "tab", class: estado.aba === a[0] ? "on" : "", "aria-selected": estado.aba === a[0] ? "true" : "false", on: { click: function () { estado.aba = a[0]; desenhar(); } } }, a[1]);
     })));
@@ -838,6 +1036,7 @@
           return h("div", { class: "deg p" + (ix + 1) + (p.eu ? " eu" : "") },
             h("div", { class: "avatar" }, iniciais(p.nome)),
             h("div", { class: "deg-nome" }, primeiroNome(p.nome)),
+            h("div", { class: "deg-nv" }, "Nv " + nivelDe(p.total).n + " · " + nivelDe(p.total).nome),
             h("div", { class: "deg-pts mono" }, ptsDe(p)),
             h("div", { class: "deg-base mono" }, ix + 1));
         })));
@@ -856,7 +1055,7 @@
       el.appendChild(h("div", { class: "rank" + (p.eu ? " eu" : "") },
         ehHoje ? h("div", { class: "status" + (p.lancouHoje ? " ok" : "") }, p.lancouHoje ? icone("check") : null) : h("div", { class: "pos mono" }, i + 1),
         h("div", { class: "avatar peq" }, iniciais(p.nome)),
-        h("div", { class: "corpo" }, h("div", { class: "nome" }, p.nome + (p.eu ? " (você)" : "")), h("div", { class: "sub" }, sub),
+        h("div", { class: "corpo" }, h("div", { class: "nome" }, p.nome + (p.eu ? " (você)" : "")), h("div", { class: "sub" }, h("span", { class: "nv-tag" }, "Nv " + nivelDe(p.total).n + " " + nivelDe(p.total).nome), sub),
           ehHoje ? null : h("div", { class: "rank-barra" }, cresce(h("i", {}), "width", "rk:" + aba + ":" + p.id, Math.round((ptsDe(p) / topoPts) * 100)))),
         h("div", { class: "pts mono" }, ptsDe(p))));
     });
@@ -873,6 +1072,17 @@
     el.appendChild(h("div", { class: "card destaque" }, h("div", { class: "apoio" }, "Pontos"), conta(h("div", { class: "big mono placar" }), "total", res.total),
       h("div", { class: "apoio" }, res.pontosDias + " dos dias + " + res.pontosBonus + " de bônus · melhor sequência " + res.melhorSequencia + (res.melhorSequencia === 1 ? " dia" : " dias") +
         (t.diasSalvos ? " · " + t.diasSalvos + (t.diasSalvos === 1 ? " dia salvo" : " dias salvos") + " pela versão mínima" : ""))));
+
+    // pontuacao v5: nivel + conquistas (toque abre o detalhe)
+    el.appendChild(barraNivel(res.total, "nvTotal"));
+    var cq = conquistas(res), nOk = cq.filter(function (c) { return c.ok; }).length;
+    el.appendChild(h("h2", {}, "Conquistas ", h("span", { class: "h2-n mono" }, nOk + " de " + cq.length)));
+    el.appendChild(h("div", { class: "conqs" }, cq.map(function (c) {
+      return h("button", { type: "button", class: "conq" + (c.ok ? " ok" : ""), "aria-label": c.nome + (c.ok ? ", desbloqueada" : ", bloqueada, " + c.v + " de " + c.alvo), on: { click: function () { abrirConquista(c); } } },
+        icone(c.ic), h("div", { class: "nome" }, c.nome),
+        c.ok ? h("div", { class: "prog ok" }, "feito") : h("div", { class: "prog mono" }, c.v + "/" + c.alvo),
+        h("div", { class: "nv-barra" }, h("i", { style: "width:" + Math.round((c.v / c.alvo) * 100) + "%" })));
+    })));
 
     // mapa dos 45 dias: toque num dia pra ver o que foi lancado
     el.appendChild(h("h2", {}, "Mapa dos 45 dias"));

@@ -154,6 +154,35 @@
     fotoUrl: function (path) {
       return sb.storage.from("fotos").createSignedUrl(path, 3600).then(function (r) { return r.error ? null : r.data.signedUrl; });
     },
+    // ---------- Mural (26/11): o banco espelha os checkins (supabase/mural.sql); o app so le, poe foto e da fogo ----------
+    caminhoMural: function (data, chave) {
+      return ctx.ids.d + "/" + ctx.ids.p + "/mural/" + data + "-" + String(chave).toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".jpg";
+    },
+    mural: function (dias) {
+      var desde = R.addDays(hoje(), -((dias || 7) - 1));
+      return Promise.all([
+        sb.from("mural").select("participante_id,data,meta,chave,texto,minimo,foto_path,updated_at").eq("desafio_id", ctx.ids.d).gte("data", desde).order("data", { ascending: false }),
+        sb.from("mural_fogo").select("alvo_id,data,autor_id").gte("data", desde)
+      ]).then(function (r) {
+        if (r[0].error) return { indisponivel: true, erro: r[0].error.message };
+        return { eu: ctx.ids.p, posts: r[0].data || [], fogo: r[1].error ? [] : (r[1].data || []) };
+      });
+    },
+    salvarFotoMural: function (data, chave, dataUrl) {
+      var path = Store.caminhoMural(data, chave);
+      return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+        return sb.storage.from("fotos").upload(path, blob, { upsert: true, contentType: "image/jpeg" }).then(function (r) { if (r.error) throw r.error; });
+      }).then(function () {
+        return sb.from("mural").update({ foto_path: path }).eq("participante_id", ctx.ids.p).eq("data", data).eq("chave", chave).select("foto_path");
+      }).then(function (r) {
+        if (r.error) throw new Error(r.error.message);
+        if (!r.data || !r.data.length) throw new Error("o Mural ainda não foi ligado no banco");
+      });
+    },
+    fogo: function (alvo, data, ligar) {
+      var q = sb.from("mural_fogo");
+      return (ligar ? q.insert({ alvo_id: alvo, data: data, autor_id: ctx.ids.p }) : q.delete().eq("alvo_id", alvo).eq("data", data).eq("autor_id", ctx.ids.p)).then(ok);
+    },
     fotoVisivel: function (v) { return sb.from("fotos").update({ visivel_grupo: !!v }).eq("participante_id", ctx.ids.p).then(ok); },
     gerarConvite: function (codigo) { return Promise.resolve(location.href.split("#")[0].split("?")[0] + "?convite=" + codigo); },
     participantes: function () { return sb.from("resumo").select("participante_id,nome").eq("desafio_id", ctx.ids.d).then(ok).then(function (r) { return r.map(function (x) { return { id: x.participante_id, nome: x.nome }; }); }); },
