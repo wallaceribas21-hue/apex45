@@ -48,7 +48,12 @@
   }
 
   // chave de uma meta: individuais viram "individual:<nome>"
-  function chave(c) { return c.meta === "individual" ? "individual:" + ((c.extra && c.extra.nome) || c.nome || "") : c.meta; }
+  // 07/12: 2o treino no mesmo dia (extra.segundo) vira "treino:2": conta no plano da semana, nao paga o treino de novo
+  function chave(c) {
+    if (c.meta === "individual") return "individual:" + ((c.extra && c.extra.nome) || c.nome || "");
+    if (c.meta === "treino" && c.extra && c.extra.segundo) return "treino:2";
+    return c.meta;
+  }
 
   function metasDoDia(part, data, treinoFalta, inicio) {
     var d = dow(data), m = {};
@@ -95,7 +100,7 @@
       var falta = (W.musc < R.musculacaoSemana || W.cardio < R.cardioSemana);
       var treinoFalta = dw === 0 && semanaCompleta && falta;
       var met = metasDoDia(part, d, treinoFalta, inicio);
-      var itens = {}, pts = 0, ptsReels = 0, indOk = false, indLancou = false, M = R.minimo;
+      var itens = {}, pts = 0, ptsReels = 0, indOk = false, indLancou = false, M = R.minimo, treinoPts = 0;
 
       lista.forEach(function (c) {
         var k = chave(c), v = c.valor || 0, x = c.extra || {}, bateu = false, p = 0, minimo = false;
@@ -128,7 +133,7 @@
           var tipo = x.tipo, min = x.minutos || v || 0, conta = false;
           if (tipo === "minimo") {
             // dia ruim: 10 min de qualquer movimento. Nao conta no plano da semana (3 musc + 2 cardio)
-            if (met.treino && min >= M.treinoMin && !itens.treino) { minimo = true; p = metade(P.treino); }
+            if (met.treino && min >= M.treinoMin && !treinoPts) { minimo = true; p = metade(P.treino); treinoPts = p; }
           } else if (min > 0) {
             if (tipo === "descanso_ativo") { conta = dw === 6; if (conta) T.nDescanso++; }
             else if (tipo === "musculacao") {
@@ -139,7 +144,8 @@
               else if (W.cardio < R.cardioSemana) { conta = true; W.cardio++; T.nCardio++; T.minCardio += min; }
             }
           }
-          bateu = conta; if (conta && !itens.treino) p = P.treino;
+          // o treino do dia paga 1 vez so (o 2o treino completa o que faltar, nunca soma de novo)
+          bateu = conta; if (conta && treinoPts < P.treino) { p = P.treino - treinoPts; treinoPts = P.treino; }
         } else if (c.meta === "individual") {
           indLancou = true; if (v) { bateu = true; indOk = true; T.individuais++; }
           p = 0; // soma com teto abaixo
@@ -246,6 +252,7 @@
     }
     function ganho(di, meta) {
       if (meta === "refeicoes" || meta === "habito") { var a = di.itens.alimentacao; if (!a) return 0; return meta === "habito" ? Math.max(0, a.pontos - P.refeicoes) : Math.min(a.pontos, P.refeicoes); }
+      if (meta === "treino") { var t1 = di.itens.treino, t2 = di.itens["treino:2"]; return (t1 ? t1.pontos : 0) + (t2 ? t2.pontos : 0); }
       var it = di.itens[meta]; return it ? it.pontos : 0;
     }
     AREAS.forEach(function (A) {

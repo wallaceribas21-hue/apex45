@@ -58,6 +58,7 @@
     n_grupo: '<path d="M3.5 20.5v-7H9v7M9 20.5v-12h6v12M15 20.5v-9h5.5v9M2.5 20.5h19"/>',
     n_total: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/>',
     n_semana: '<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+    n_dias: '<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M9 15l2 2 4-4"/>',
     n_admin: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
   };
   function icone(nome, cls) {
@@ -144,7 +145,7 @@
     { id: "alimentacao", nome: "Alimentação", regra: "3 refeições, sem doces e industrializados" },
     { id: "devocional", nome: "Espiritual", regra: "Devocional diário e culto de domingo" }
   ];
-  var NOME_META = { sono: "Sono", treino: "Treino", leitura: "Leitura", agua: "Água", alimentacao: "Alimentação", devocional: "Espiritual", culto: "Culto", reels: "Reels", individual: "Meta individual" };
+  var NOME_META = { sono: "Sono", treino: "Treino", "treino:2": "2º treino", leitura: "Leitura", agua: "Água", alimentacao: "Alimentação", devocional: "Espiritual", culto: "Culto", reels: "Reels", individual: "Meta individual" };
   var HABITO_PADRAO = "doces e industrializados"; // card do grupo 25/11
   // versao minima (dia ruim): o que vale metade dos pontos e segura a sequencia
   var MINIMO_TXT = { sono: "6 h", treino: "10 min de movimento", leitura: "5 páginas", agua: "2 L", alimentacao: "2 refeições", devocional: "1 oração curta" };
@@ -268,7 +269,7 @@
     if (!D) { app.appendChild(h("p", { class: "apoio", style: "padding-top:40px" }, "Carregando...")); return; }
     if (D.semDesafio) return telaSemDesafio();
     if (!D.me || !D.me.nome) { if (r !== "metas") { ir("metas"); return; } return telaConversa(); }
-    var mapa = { hoje: telaHoje, mural: telaMural, grupo: telaGrupo, total: telaTotal, semana: telaSemana, admin: telaAdmin, metas: function () { telaMetas(false); } };
+    var mapa = { hoje: telaHoje, dias: telaDias, mural: telaMural, grupo: telaGrupo, total: telaTotal, semana: telaSemana, admin: telaAdmin, metas: function () { telaMetas(false); } };
     var f = mapa[r];
     if (!f) { ir("hoje"); return; }
     app.appendChild(topo());
@@ -288,10 +289,10 @@
     return h("div", { class: "topo" }, h("div", { class: "assina" }, "APEX45"), h("div", { style: "display:flex;gap:6px" }, info));
   }
   function navegacao(r) {
-    var itens = [["hoje", "Hoje"], ["mural", "Mural"], ["grupo", "Grupo"], ["total", "Meu total"], ["semana", "Semana"]];
+    var itens = [["hoje", "Hoje"], ["dias", "Dias"], ["mural", "Mural"], ["grupo", "Grupo"], ["total", "Meu total"], ["semana", "Semana"]];
     if (D.admin) itens.push(["admin", "Admin"]);
     return h("nav", { class: "tabs", "aria-label": "Telas" }, h("div", { class: "in" }, itens.map(function (i) {
-      return h("a", { href: "#/" + i[0], class: r === i[0] ? "on" : "", "aria-current": r === i[0] ? "page" : null }, icone("n_" + i[0]), h("span", {}, i[1]));
+      return h("a", { href: "#/" + i[0], class: r === i[0] ? "on" : "", "aria-current": r === i[0] ? "page" : null, on: i[0] === "hoje" ? { click: function () { estado.dataSel = null; estado.dia = "hoje"; if (r === "hoje") desenhar(); } } : null }, icone("n_" + i[0]), h("span", {}, i[1]));
     })));
   }
 
@@ -667,6 +668,9 @@
     var podeOntem = ontem >= d.data_inicio && ontem <= d.data_fim && ontem >= (me.entrou_em || d.data_inicio);
     var data = estado.dia === "ontem" && podeOntem ? ontem : hoje;
     if (!podeOntem) estado.dia = "hoje";
+    // 07/12: dia atrasado escolhido na aba Dias
+    var sel = estado.dataSel, atrasado = !!(sel && sel < ontem && sel >= d.data_inicio && sel >= (me.entrou_em || d.data_inicio));
+    if (atrasado) data = sel; else estado.dataSel = null;
     var dentro = data >= d.data_inicio && data <= d.data_fim;
 
     var diP = res.dias[data] || {}, anel = null;
@@ -688,7 +692,9 @@
         dentro ? h("div", { class: "seq" + (res.sequencia > 0 ? " on" : "") }, icone("chama"), h("b", { class: "mono" }, res.sequencia), res.sequencia === 1 ? " dia de sequência" : " dias de sequência") : null)));
 
     if (podeOntem) el.appendChild(h("div", { class: "chips" },
-      ["hoje", "ontem"].map(function (k) { return h("button", { class: "chip" + (estado.dia === k ? " on" : ""), on: { click: function () { estado.dia = k; desenhar(); } } }, k === "hoje" ? "Hoje" : "Ontem"); })));
+      ["hoje", "ontem"].map(function (k) { return h("button", { class: "chip" + (!atrasado && estado.dia === k ? " on" : ""), on: { click: function () { estado.dataSel = null; estado.dia = k; desenhar(); } } }, k === "hoje" ? "Hoje" : "Ontem"); }),
+      h("button", { class: "chip" + (atrasado ? " on" : ""), on: { click: function () { ir("dias"); } } }, atrasado ? dataBR(data) : "Outro dia")));
+    if (atrasado) el.appendChild(h("div", { class: "faixa" }, h("b", {}, "Lançando um dia atrasado. "), "Os pontos e a sequência recalculam na hora."));
 
     if (!dentro) { el.appendChild(h("div", { class: "faixa" }, pos.antes ? "O desafio ainda não começou." : "O desafio terminou. Veja seu resultado em Meu total.")); return; }
 
@@ -714,9 +720,9 @@
     ids.forEach(function (i) { if (!di.itens[i]) faltam.push(NOME_META[i].toLowerCase()); });
     if (di.metas.treino && !di.itens.treino) faltam.push("treino");
     var faltamIds = ids.filter(function (i) { return !di.itens[i]; }); if (di.metas.treino && !di.itens.treino) faltamIds.push("treino");
-    if (data === hoje && faltam.length) el.appendChild(h("div", { class: "card destaque falta" }, h("b", {}, "Falta lançar"), h("span", { class: "apoio" }, " · toque pra marcar"),
+    if (faltam.length) el.appendChild(h("div", { class: "card destaque falta" }, h("b", {}, data === hoje ? "Falta lançar" : "Falta lançar neste dia"), h("span", { class: "apoio" }, " · toque pra marcar"),
       h("div", { class: "lista-sug" }, faltamIds.map(function (i) { return h("button", { type: "button", on: { click: function () { abrirJanela(i, data, null); } } }, icone(i), NOME_META[i]); }))));
-    else if (data === hoje && di.lancou && !faltam.length) el.appendChild(h("div", { class: "card" }, h("b", {}, "Tudo lançado hoje."), " Boa."));
+    else if (di.lancou && !faltam.length) el.appendChild(h("div", { class: "card" }, h("b", {}, data === hoje ? "Tudo lançado hoje." : "Tudo lançado neste dia."), " Boa."));
 
     // funcao 1: dia ruim (versao minima)
     var ruim = !!estado.diaRuim;
@@ -738,17 +744,19 @@
       opts = opts || {};
       var it = di.itens[id];
       var cls = "meta" + (it ? (it.bateu ? " bateu" : it.minimo ? " minimo" : " parcial") : "") + (opts.travado ? " travado" : "");
-      var pt = it ? (it.bateu ? (it.pontos ? "+" + it.pontos : "ok") : it.minimo ? "+" + it.pontos + " mínimo" : "lançado, não bateu") : opts.travado ? "folga" : VALE[id] ? "vale " + VALE[id] : "pendente";
+      var pt = it ? (it.bateu ? (it.pontos ? "+" + it.pontos : "ok") : it.minimo ? "+" + it.pontos + " mínimo" : "lançado, não bateu") : opts.travado ? "folga" : opts.opcional ? "opcional" : VALE[id] ? "vale " + VALE[id] : "pendente";
       if (!it && ruim && MINIMO_TXT[id] && !opts.travado) sub = "Mínimo de hoje: " + MINIMO_TXT[id];
       var det = it ? detalhe(id, it) : sub;
       return h("button", { class: cls, disabled: opts.travado ? true : null, on: { click: function () { if (!opts.travado) abrirJanela(id, data, it); } } },
-        icone(it && it.bateu ? "check" : id),
+        icone(it && it.bateu ? "check" : id.split(":")[0]),
         h("div", { class: "corpo" }, h("div", { class: "nome" }, nome), h("div", { class: "sub" }, det)),
         h("div", { class: "pt" + (it ? "" : " vazio") }, pt));
     }
     var travadoTreino = dw === 0 && !di.treinoFalta;
     el.appendChild(linhaMeta("sono", "Sono", "Mínimo 7 h · alvo " + me.dormir_alvo + " a " + me.acordar_alvo));
     el.appendChild(linhaMeta("treino", "Treino", travadoTreino ? "Folga hoje" : dw === 6 ? "Descanso ativo" : dw === 0 ? "Reposição" : "Musculação ou cardio", { travado: travadoTreino }));
+    // 07/12: treinou 2 vezes no dia (ex.: corrida + musculação). Conta no plano da semana, não paga o treino de novo
+    if (di.itens.treino && di.itens.treino.extra && di.itens.treino.extra.tipo !== "minimo" || di.itens["treino:2"]) el.appendChild(linhaMeta("treino:2", "2º treino", "Fez dois treinos? Lança o outro aqui. Conta no plano da semana", { opcional: true }));
     el.appendChild(linhaMeta("leitura", "Leitura", "20 páginas · Hábitos Atômicos"));
     el.appendChild(linhaMeta("agua", "Água", "Mínimo " + num1(Math.max(3, me.meta_agua_l || 3)) + " L"));
     el.appendChild(linhaMeta("alimentacao", "Alimentação", "3 refeições · sem " + (me.mau_habito || HABITO_PADRAO)));
@@ -791,7 +799,7 @@
           h("div", { class: "pt mono" }, "+" + p.pontos));
       })));
     }
-    el.appendChild(h("p", { class: "apoio", style: "margin-top:14px" }, "Você pode editar hoje e ontem. Depois disso o dia fecha."));
+    el.appendChild(h("p", { class: "apoio", style: "margin-top:14px" }, "Esqueceu algum dia? Lance na aba Dias, desde o começo do desafio."));
     if (D.modo === "demo" && Store.erroSalvar()) el.appendChild(h("p", { class: "erro" }, "O navegador não deixou salvar: " + Store.erroSalvar()));
   }
   function reposicaoTexto(W) {
@@ -822,7 +830,7 @@
   function detalhe(id, it) {
     var x = it.extra || {};
     if (id === "sono") return "Dormiu " + x.dormir + ", acordou " + x.acordar + " (" + num1(x._horas != null ? x._horas : R.sleepHours(x.dormir, x.acordar)) + " h)";
-    if (id === "treino") {
+    if (id === "treino" || id === "treino:2") {
       if (x.tipo === "minimo") return "Versão mínima, " + (x.minutos || it.valor) + " min de movimento";
       return ({ musculacao: "Musculação", cardio: "Cardio", descanso_ativo: "Descanso ativo" }[x.tipo] || "Treino") + ", " + (x.minutos || it.valor) + " min" + (it.bateu ? "" : " (passou do plano da semana)");
     }
@@ -852,10 +860,12 @@
       dor.addEventListener("input", atual); aco.addEventListener("input", atual); atual();
       campos = [h("div", { class: "dois" }, h("div", {}, h("label", {}, "Fui dormir"), dor), h("div", {}, h("label", {}, "Acordei"), aco)), calc];
       salvar = function () { return { data: data, meta: "sono", valor: R.sleepHours(dor.value, aco.value), extra: { dormir: dor.value, acordar: aco.value } }; };
-    } else if (id === "treino") {
+    } else if (id === "treino" || id === "treino:2") {
+      var segundo = id === "treino:2";
       var ops = dw === 6 ? [["descanso_ativo", "Descanso ativo"], ["musculacao", "Musculação"], ["cardio", "Cardio"]] :
         dw === 0 ? [["musculacao", "Reposição de musculação"], ["cardio", "Reposição de cardio"]] : [["musculacao", "Musculação"], ["cardio", "Cardio (esporte conta)"]];
-      ops = ops.concat([["minimo", "Dia ruim: 10 min de movimento"]]);
+      if (dw === 0 && segundo) ops = [["musculacao", "Musculação"], ["cardio", "Cardio (esporte conta)"]];
+      if (!segundo) ops = ops.concat([["minimo", "Dia ruim: 10 min de movimento"]]);
       var tipoIni = x.tipo || (estado.diaRuim ? "minimo" : ops[0][0]);
       if (!ops.some(function (o) { return o[0] === tipoIni; })) tipoIni = ops[0][0];
       var tipo = segmento(ops, tipoIni, true);
@@ -865,7 +875,8 @@
       salvar = function () {
         var m = +min.value; if (!(m > 0)) { erro.textContent = "Digite os minutos."; return null; }
         if (tipo.value === "minimo" && m < R.REGRA.minimo.treinoMin) { erro.textContent = "A versão mínima é de pelo menos " + R.REGRA.minimo.treinoMin + " min."; return null; }
-        return { data: data, meta: "treino", valor: m, extra: { tipo: tipo.value, minutos: m } };
+        var ex = { tipo: tipo.value, minutos: m }; if (segundo) ex.segundo = true;
+        return { data: data, meta: "treino", valor: m, extra: ex };
       };
     } else if (id === "leitura") {
       var pg = h("input", { type: "number", min: 0, max: 500, inputmode: "numeric", value: existente ? existente.valor : "", placeholder: "Meta: 20 · mínimo: 5" }), liv = h("input", { value: existente ? (x.livro || "") : "Hábitos Atômicos", placeholder: "Opcional" });
@@ -925,7 +936,7 @@
       }).catch(function () { bSalvar.disabled = false; bSalvar.textContent = "Salvar e somar pontos"; });
     } } },
       h("div", { class: "pega" }),
-      h("h3", {}, titulo + " · " + (data === D.hoje ? "hoje" : "ontem")),
+      h("h3", {}, titulo + " · " + quando(data)),
       campos, erro,
       bSalvar,
       existente ? h("button", { class: "btn perigo", type: "button", on: { click: function () {
@@ -934,6 +945,38 @@
       h("button", { class: "btn sec", type: "button", on: { click: fechar } }, "Cancelar"));
     fundo.appendChild(janela); document.body.appendChild(fundo);
     try { janela.focus({ preventScroll: true }); } catch (e) { janela.focus(); } // foco na janela: o teclado so sobe quando a pessoa toca no campo
+  }
+
+  // ---------- 3a. Dias (07/12): lançar dias atrasados ----------
+  function telaDias(el) {
+    var d = D.desafio, me = D.me, res = D.res, hoje = D.hoje;
+    var ini = me.entrou_em && me.entrou_em > d.data_inicio ? me.entrou_em : d.data_inicio;
+    var ult = hoje < d.data_fim ? hoje : d.data_fim;
+    el.appendChild(h("h1", { style: "margin-top:14px" }, "Dias"));
+    el.appendChild(h("p", { class: "apoio", style: "margin-top:4px" }, "Esqueceu de marcar? Toque no dia e lance o que fez. Os pontos, a sequência e o ranking recalculam na hora."));
+    if (ult < ini) { el.appendChild(h("div", { class: "card vazio" }, "O desafio ainda não começou.")); return; }
+    var base = ["sono", "leitura", "agua", "alimentacao", "devocional"], pend = 0, lista = [];
+    for (var dd = ult; dd >= ini; dd = R.addDays(dd, -1)) {
+      var di = res.dias[dd] || { itens: {}, metas: {}, pontos: 0, possivel: 0, lancou: false };
+      var falt = base.filter(function (k) { return !di.itens[k]; });
+      if (di.metas.treino && !di.itens.treino) falt.push("treino");
+      if (dd !== hoje && falt.length) pend++;
+      lista.push({ d: dd, di: di, falt: falt });
+    }
+    if (pend) el.appendChild(h("div", { class: "faixa" }, h("b", {}, pend + (pend === 1 ? " dia" : " dias")), " com meta sem lançar."));
+    el.appendChild(h("div", {}, lista.map(function (x) {
+      var di = x.di, cheio = di.possivel && (di.pontosBase || 0) >= di.possivel;
+      var cls = "meta" + (cheio ? " bateu" : di.lancou ? " parcial" : "");
+      var sub = !di.lancou ? "Nada lançado" : x.falt.length ? "Falta: " + x.falt.map(function (k) { return NOME_META[k].toLowerCase(); }).join(", ") : "Tudo lançado";
+      return h("button", { class: cls, on: { click: function () {
+        var ontem = R.addDays(hoje, -1);
+        if (x.d === hoje) { estado.dataSel = null; estado.dia = "hoje"; } else if (x.d === ontem) { estado.dataSel = null; estado.dia = "ontem"; } else estado.dataSel = x.d;
+        ir("hoje");
+      } } }, icone(cheio ? "check" : "n_semana"),
+        h("div", { class: "corpo" }, h("div", { class: "nome" }, (x.d === hoje ? "Hoje" : x.d === R.addDays(hoje, -1) ? "Ontem" : nomeDia(x.d).charAt(0).toUpperCase() + nomeDia(x.d).slice(1)) + ", " + dataBR(x.d) + " · Dia " + R.diaDoDesafio(d, x.d).n),
+          h("div", { class: "sub" }, sub)),
+        h("div", { class: "pt mono" + (di.lancou ? "" : " vazio") }, (di.pontos || 0) + "/" + (di.possivel || 0)));
+    })));
   }
 
   // ---------- 3b. Mural (26/11): o que cada um fez, com foto e fogo ----------
